@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f5c52">
+<title>Kuotaku - Manajemen PO & Slot Produksi</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef1ee; --card:#ffffff; --ink:#1b2622; --mute:#64736c; --line:#d9dfdb;
+  --brand:#0f5c52; --brand-ink:#ffffff; --warn:#c2570c; --bad:#b3261e; --ok:#1f7a45; --amber:#b7791f;
+  --head:'Bricolage Grotesque','Trebuchet MS',sans-serif; --body:'Figtree',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+header{background:var(--brand);color:var(--brand-ink);padding:18px 16px 0}
+.wrap{max-width:920px;margin:0 auto}
+h1{font:700 26px var(--head);margin:0}
+header p{margin:2px 0 14px;opacity:.8;font-size:14px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{background:transparent;color:#cfe6e1;border:0;padding:10px 14px;font:600 14px var(--body);cursor:pointer;border-radius:8px 8px 0 0;white-space:nowrap}
+nav button[aria-selected=true]{background:var(--bg);color:var(--brand)}
+main{padding:16px}
+h2{font:700 20px var(--head);margin:0 0 12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row.between{justify-content:space-between}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat b{display:block;font:700 22px var(--head)}
+.stat span{color:var(--mute);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:10px}
+.card h3{margin:0;font:600 16px var(--body)}
+.muted{color:var(--mute);font-size:13px}
+button,select,input,textarea{font:inherit}
+.btn{background:var(--brand);color:var(--brand-ink);border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--brand);border:1px solid var(--brand)}
+.btn.danger{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+.btn.sm{padding:5px 10px;font-size:13px}
+:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+label{display:block;font-weight:600;font-size:13px;margin:10px 0 4px}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;background:#e4e9e6;color:var(--ink)}
+.badge.lunas{background:#d7efe0;color:var(--ok)} .badge.dp{background:#fde8cf;color:var(--warn)} .badge.belum{background:#f8d9d6;color:var(--bad)}
+.bar{height:10px;border-radius:6px;background:#dfe5e1;overflow:hidden;margin:6px 0 2px}
+.bar i{display:block;height:100%;background:var(--brand)}
+.bar i.near{background:var(--amber)} .bar i.full{background:var(--bad)}
+.slot{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:center}
+.status{width:auto;padding:5px 8px;font-size:13px;font-weight:600}
+dialog{border:0;border-radius:12px;padding:18px;width:min(520px,94vw);max-height:92vh}
+dialog::backdrop{background:rgba(10,20,16,.5)}
+.items{display:grid;gap:6px}
+.item{display:grid;grid-template-columns:1fr 90px;gap:8px;align-items:center}
+.hint{font-size:13px;margin-top:6px;padding:6px 10px;border-radius:8px;background:#e4efe9}
+.hint.bad{background:#f8d9d6;color:var(--bad)}
+.empty{text-align:center;color:var(--mute);padding:28px 10px;border:1px dashed var(--line);border-radius:10px}
+.tabs-panel[hidden]{display:none}
+@media(max-width:560px){.slot{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Kuotaku</h1>
+  <p>Terima pre-order sesuai kapasitas produksi, tagihan terekap otomatis.</p>
+  <nav role="tablist" id="nav">
+    <button role="tab" data-tab="pesanan" aria-selected="true">Pesanan</button>
+    <button role="tab" data-tab="slot" aria-selected="false">Kuota harian</button>
+    <button role="tab" data-tab="tagihan" aria-selected="false">Tagihan</button>
+    <button role="tab" data-tab="atur" aria-selected="false">Produk & pengaturan</button>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <section id="pesanan" class="tabs-panel"></section>
+  <section id="slot" class="tabs-panel" hidden></section>
+  <section id="tagihan" class="tabs-panel" hidden></section>
+  <section id="atur" class="tabs-panel" hidden></section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="orderForm"></form></dialog>
+
+<script>
+/* ===== Data ===== */
+const KEY = 'kuotaku.v1';
+const STATUS = ['Menunggu','Diproduksi','Siap diambil','Selesai','Batal'];
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+function defaults(){
+  return {
+    quota: 20, quotaOverride: {},
+    products: [
+      {id: uid(), name: 'Brownies box', price: 85000},
+      {id: uid(), name: 'Cookies toples', price: 65000}
+    ],
+    orders: []
+  };
+}
+function load(){
+  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch(e){ console.warn(e); }
+  return defaults();
+}
+let db = load();
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(db)); } catch(e){ alert('Data gagal disimpan: ' + e.message); } }
+
+/* ===== Helpers ===== */
+const $ = s => document.querySelector(s);
+const rp = n => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const iso = d => d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+const todayISO = () => iso(new Date());
+const fmtDate = s => new Date(s + 'T00:00').toLocaleDateString('id-ID', {weekday:'short', day:'numeric', month:'short'});
+const prod = id => db.products.find(p => p.id === id);
+const orderQty = o => o.items.reduce((a, i) => a + i.qty, 0);
+const orderTotal = o => o.items.reduce((a, i) => a + i.qty * i.price, 0);
+const paid = o => Math.min(o.dp || 0, orderTotal(o));
+const payState = o => { const t = orderTotal(o), p = paid(o); return p >= t && t > 0 ? 'lunas' : p > 0 ? 'dp' : 'belum'; };
+const payLabel = {lunas:'Lunas', dp:'DP masuk', belum:'Belum bayar'};
+const quotaFor = d => db.quotaOverride[d] ?? db.quota;
+const usedOn = (d, exceptId) => db.orders.filter(o => o.date === d && o.status !== 'Batal' && o.id !== exceptId).reduce((a, o) => a + orderQty(o), 0);
+const itemsText = o => o.items.map(i => `${i.qty} ${i.name}`).join(', ');
+function waLink(o, text){
+  let n = String(o.wa || '').replace(/\D/g, '');
+  if (n.startsWith('0')) n = '62' + n.slice(1);
+  return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : '';
+}
+function billText(o){
+  const sisa = orderTotal(o) - paid(o);
+  return `Halo ${o.name}, terima kasih sudah pre-order.\nPesanan: ${itemsText(o)}\nProduksi: ${fmtDate(o.date)}\nTotal: ${rp(orderTotal(o))}\nSudah dibayar: ${rp(paid(o))}\nSisa tagihan: ${rp(sisa)}` + (sisa > 0 ? '\nMohon dilunasi sebelum pengambilan ya.' : '\nPesanan sudah lunas.');
+}
+
+/* ===== Tabs ===== */
+$('#nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-tab]'); if (!b) return;
+  document.querySelectorAll('#nav button').forEach(x => x.setAttribute('aria-selected', x === b));
+  document.querySelectorAll('.tabs-panel').forEach(p => p.hidden = p.id !== b.dataset.tab);
+});
+
+/* ===== Render: Pesanan ===== */
+let filterStatus = 'aktif';
+function renderPesanan(){
+  const list = db.orders.filter(o => filterStatus === 'semua' ? true : filterStatus === 'aktif' ? !['Selesai','Batal'].includes(o.status) : o.status === filterStatus)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const aktif = db.orders.filter(o => !['Selesai','Batal'].includes(o.status));
+  const sisa = aktif.reduce((a, o) => a + orderTotal(o) - paid(o), 0);
+  $('#pesanan').innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${aktif.length}</b><span>Pesanan aktif</span></div>
+      <div class="stat"><b>${aktif.reduce((a, o) => a + orderQty(o), 0)}</b><span>Pcs perlu diproduksi</span></div>
+      <div class="stat"><b>${rp(sisa)}</b><span>Tagihan belum masuk</span></div>
+    </div>
+    <div class="row between" style="margin-bottom:12px">
+      <select id="fStatus" style="width:auto">
+        ${['aktif','semua',...STATUS].map(s => `<option value="${s}" ${s === filterStatus ? 'selected' : ''}>${s === 'aktif' ? 'Pesanan aktif' : s === 'semua' ? 'Semua pesanan' : s}</option>`).join('')}
+      </select>
+      <button class="btn" data-act="new">Tambah pesanan</button>
+    </div>
+    ${list.length ? list.map(o => `
+      <div class="card">
+        <div class="row between">
+          <div><h3>${esc(o.name)}</h3><div class="muted">Produksi ${fmtDate(o.date)}</div></div>
+          <select class="status" data-act="status" data-id="${o.id}" aria-label="Status produksi ${esc(o.name)}">
+            ${STATUS.map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </div>
+        <p style="margin:8px 0">${esc(itemsText(o))}${o.note ? `<br><span class="muted">Catatan: ${esc(o.note)}</span>` : ''}</p>
+        <div class="row between">
+          <div><b>${rp(orderTotal(o))}</b> <span class="badge ${payState(o)}">${payLabel[payState(o)]}</span></div>
+          <div class="row">
+            ${o.wa ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(o, billText(o))}">Kirim tagihan</a>` : ''}
+            <button class="btn ghost sm" data-act="edit" data-id="${o.id}">Ubah</button>
+            <button class="btn danger sm" data-act="del" data-id="${o.id}">Hapus</button>
+          </div>
+        </div>
+      </div>`).join('') : `<div class="empty">Belum ada pesanan di daftar ini. Tekan "Tambah pesanan" untuk mencatat PO pertama.</div>`}`;
+  $('#fStatus').onchange = e => { filterStatus = e.target.value; renderPesanan(); };
+}
+
+/* ===== Render: Kuota harian ===== */
+function renderSlot(){
+  const days = Array.from({length: 14}, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return iso(d); });
+  $('#slot').innerHTML = `
+    <h2>Kuota 14 hari ke depan</h2>
+    <p class="muted" style="margin-top:-6px">Kuota dihitung dalam pcs. Pesanan berstatus batal tidak ikut dihitung.</p>
+    ${days.map(d => {
+      const used = usedOn(d), q = quotaFor(d), pct = q ? Math.min(100, used / q * 100) : 100;
+      const cls = used >= q ? 'full' : pct >= 80 ? 'near' : '';
+      return `<div class="card slot">
+        <div><b>${fmtDate(d)}</b>${db.quotaOverride[d] !== undefined ? '<div class="muted">kuota khusus</div>' : ''}</div>
+        <div><div class="bar"><i class="${cls}" style="width:${pct}%"></i></div>
+          <span class="muted">${used} dari ${q} pcs terpakai${used >= q ? ' - penuh' : ` - sisa ${q - used}`}</span></div>
+        <div class="row">
+          <button class="btn sm" data-act="new" data-date="${d}" ${used >= q ? 'disabled style="opacity:.4"' : ''}>Isi slot</button>
+          <button class="btn ghost sm" data-act="quota" data-date="${d}">Atur kuota</button>
+        </div>
+      </div>`;
+    }).join('')}`;
+}
+
+/* ===== Render: Tagihan ===== */
+let onlyUnpaid = true;
+function renderTagihan(){
+  const all = db.orders.filter(o => o.status !== 'Batal');
+  const total = all.reduce((a, o) => a + orderTotal(o), 0);
+  const masuk = all.reduce((a, o) => a + paid(o), 0);
+  const list = all.filter(o => !onlyUnpaid || payState(o) !== 'lunas').sort((a, b) => a.date.localeCompare(b.date));
+  $('#tagihan').innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${rp(total)}</b><span>Total omzet PO</span></div>
+      <div class="stat"><b>${rp(masuk)}</b><span>Sudah masuk</span></div>
+      <div class="stat"><b>${rp(total - masuk)}</b><span>Belum dibayar</span></div>
+    </div>
+    <div class="row between" style="margin-bottom:12px">
+      <label style="margin:0;font-weight:500"><input type="checkbox" id="fUnpaid" style="width:auto" ${onlyUnpaid ? 'checked' : ''}> Tampilkan yang belum lunas saja</label>
+      <button class="btn ghost" data-act="csv">Unduh rekap CSV</button>
+    </div>
+    ${list.length ? list.map(o => `
+      <div class="card row between">
+        <div><h3>${esc(o.name)}</h3>
+          <div class="muted">${esc(itemsText(o))}</div>
+          <div>Total ${rp(orderTotal(o))} | Dibayar ${rp(paid(o))} | <b>Sisa ${rp(orderTotal(o) - paid(o))}</b></div></div>
+        <div class="row">
+          <span class="badge ${payState(o)}">${payLabel[payState(o)]}</span>
+          <button class="btn ghost sm" data-act="copy" data-id="${o.id}">Salin pesan</button>
+          ${payState(o) !== 'lunas' ? `<button class="btn sm" data-act="lunas" data-id="${o.id}">Tandai lunas</button>` : ''}
+        </div>
+      </div>`).join('') : `<div class="empty">Tidak ada tagihan yang perlu ditagih.</div>`}`;
+  $('#fUnpaid').onchange = e => { onlyUnpaid = e.target.checked; renderTagihan(); };
+}
+
+/* ===== Render: Produk & pengaturan ===== */
+function renderAtur(){
+  $('#atur').innerHTML = `
+    <h2>Kuota harian standar</h2>
+    <div class="card row"><input id="qDef" type="number" min="1" value="${db.quota}" style="width:120px"> <span>pcs per hari</span>
+      <button class="btn sm" data-act="saveq">Simpan</button></div>
+    <h2 style="margin-top:20px">Daftar produk</h2>
+    ${db.products.map(p => `<div class="card row between"><div><h3>${esc(p.name)}</h3><span class="muted">${rp(p.price)}</span></div>
+      <button class="btn danger sm" data-act="delprod" data-id="${p.id}">Hapus</button></div>`).join('') || '<div class="empty">Belum ada produk.</div>'}
+    <div class="card"><h3>Tambah produk</h3>
+      <label for="pn">Nama produk</label><input id="pn" placeholder="Contoh: Nastar 500 gr">
+      <label for="pp">Harga satuan (Rp)</label><input id="pp" type="number" min="0" placeholder="75000">
+      <p><button class="btn" data-act="addprod">Simpan produk</button></p></div>
+    <h2 style="margin-top:20px">Data</h2>
+    <div class="row"><button class="btn ghost" data-act="backup">Cadangkan data (JSON)</button>
+      <button class="btn danger" data-act="reset">Hapus semua data</button></div>`;
+}
+
+/* ===== Form pesanan ===== */
+function openForm(id, date){
+  const o = id ? db.orders.find(x => x.id === id) : null;
+  if (!db.products.length){ alert('Tambahkan produk dulu di tab Produk & pengaturan.'); return; }
+  const qtyOf = pid => o ? (o.items.find(i => i.pid === pid)?.qty || 0) : 0;
+  const f = $('#orderForm');
+  f.innerHTML = `
+    <h2>${o ? 'Ubah pesanan' : 'Pesanan baru'}</h2>
+    <label for="fn">Nama pelanggan</label><input id="fn" required value="${esc(o?.name)}">
+    <label for="fw">Nomor WhatsApp</label><input id="fw" inputmode="tel" placeholder="08123456789" value="${esc(o?.wa)}">
+    <label for="fd">Tanggal produksi</label><input id="fd" type="date" required min="${todayISO()}" value="${o?.date || date || todayISO()}">
+    <label>Jumlah per produk</label>
+    <div class="items">${db.products.map(p => `<div class="item"><span>${esc(p.name)} <span class="muted">${rp(p.price)}</span></span>
+      <input type="number" min="0" data-pid="${p.id}" value="${qtyOf(p.id)}" aria-label="Jumlah ${esc(p.name)}"></div>`).join('')}</div>
+    <div id="hint" class="hint"></div>
+    <label for="fp">DP / pembayaran masuk (Rp)</label><input id="fp" type="number" min="0" value="${o?.dp || 0}">
+    <label for="fc">Catatan</label><textarea id="fc" rows="2">${esc(o?.note)}</textarea>
+    <div class="row" style="margin-top:14px;justify-content:flex-end">
+      <button type="button" class="btn ghost" id="fCancel">Batal</button>
+      <button type="button" class="btn" id="fSave">Simpan pesanan</button></div>`;
+  const dlg = $('#dlg'); dlg.showModal();
+
+  const calc = () => {
+    const d = $('#fd').value;
+    const qty = [...f.querySelectorAll('[data-pid]')].reduce((a, i) => a + (+i.value || 0), 0);
+    const total = [...f.querySelectorAll('[data-pid]')].reduce((a, i) => a + (+i.value || 0) * prod(i.dataset.pid).price, 0);
+    const sisa = quotaFor(d) - usedOn(d, o?.id);
+    const h = $('#hint'); h.classList.toggle('bad', qty > sisa);
+    h.textContent = `Sisa kuota ${fmtDate(d)}: ${sisa} pcs. Pesanan ini ${qty} pcs, total ${rp(total)}.` + (qty > sisa ? ' Melebihi kuota, pilih tanggal lain.' : '');
+    return {qty, sisa};
+  };
+  f.oninput = calc; calc();
+  $('#fCancel').onclick = () => dlg.close();
+  $('#fSave').onclick = () => {
+    const name = $('#fn').value.trim(), d = $('#fd').value;
+    const items = [...f.querySelectorAll('[data-pid]')].filter(i => +i.value > 0).map(i => { const p = prod(i.dataset.pid); return {pid: p.id, name: p.name, price: p.price, qty: +i.value}; });
+    const {qty, sisa} = calc();
+    if (!name || !d) return alert('Nama pelanggan dan tanggal produksi wajib diisi.');
+    if (!items.length) return alert('Isi jumlah minimal satu produk.');
+    if (qty > sisa) return alert('Pesanan melebihi kuota tanggal ini. Pilih tanggal lain atau naikkan kuota.');
+    const data = {name, wa: $('#fw').value.trim(), date: d, items, dp: +$('#fp').value || 0, note: $('#fc').value.trim()};
+    if (o) Object.assign(o, data); else db.orders.push({id: uid(), status: 'Menunggu', created: todayISO(), ...data});
+    save(); dlg.close(); renderAll();
+  };
+}
+
+/* ===== Aksi ===== */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT') return;
+  const {act, id, date} = b.dataset;
+  const o = db.orders.find(x => x.id === id);
+  if (act === 'new') openForm(null, date);
+  else if (act === 'edit') openForm(id);
+  else if (act === 'del'){ if (confirm('Hapus pesanan ' + o.name + '?')){ db.orders = db.orders.filter(x => x.id !== id); save(); renderAll(); } }
+  else if (act === 'lunas'){ o.dp = orderTotal(o); save(); renderAll(); }
+  else if (act === 'copy'){ navigator.clipboard.writeText(billText(o)).then(() => { b.textContent = 'Tersalin'; setTimeout(() => b.textContent = 'Salin pesan', 1200); }); }
+  else if (act === 'quota'){
+    const v = prompt('Kuota untuk ' + fmtDate(date) + ' (pcs). Kosongkan untuk kembali ke kuota standar:', quotaFor(date));
+    if (v === null) return;
+    if (v.trim() === '') delete db.quotaOverride[date]; else if (+v >= 0) db.quotaOverride[date] = +v;
+    save(); renderAll();
+  }
+  else if (act === 'saveq'){ const v = +$('#qDef').value; if (v > 0){ db.quota = v; save(); renderAll(); } }
+  else if (act === 'addprod'){
+    const n = $('#pn').value.trim(), p = +$('#pp').value;
+    if (!n || !(p >= 0)) return alert('Isi nama dan harga produk.');
+    db.products.push({id: uid(), name: n, price: p}); save(); renderAll();
+  }
+  else if (act === 'delprod'){ if (confirm('Hapus produk ini? Pesanan lama tetap tersimpan.')){ db.products = db.products.filter(p => p.id !== id); save(); renderAll(); } }
+  else if (act === 'csv') exportCSV();
+  else if (act === 'backup') download('kuotaku-backup.json', JSON.stringify(db, null, 2), 'application/json');
+  else if (act === 'reset'){ if (confirm('Semua pesanan dan produk akan dihapus. Lanjutkan?')){ db = defaults(); save(); renderAll(); } }
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset.act === 'status'){ db.orders.find(x => x.id === e.target.dataset.id).status = e.target.value; save(); renderAll(); }
+});
+
+function download(name, text, type){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+function exportCSV(){
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const rows = [['Tanggal produksi','Pelanggan','WhatsApp','Pesanan','Status','Total','Dibayar','Sisa']];
+  db.orders.filter(o => o.status !== 'Batal').forEach(o => rows.push([o.date, o.name, o.wa, itemsText(o), o.status, orderTotal(o), paid(o), orderTotal(o) - paid(o)]));
+  download('rekap-tagihan.csv', rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
+}
+
+function renderAll(){ renderPesanan(); renderSlot(); renderTagihan(); renderAtur(); }
+renderAll();
+</script>
+</body>
+</html>
